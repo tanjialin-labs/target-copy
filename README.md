@@ -6,10 +6,26 @@
 Copy an Obsidian selection or note in a format tailored for the app where it
 will be pasted. Every conversion runs locally inside Obsidian.
 
-> Target Copy 1.0.4 is the current open-source desktop release.
+> Target Copy 1.1.0 is the current open-source desktop release.
 
 Read the [Target Copy product story (Chinese)](https://blog.tanjialin.com/posts/68421)
 for its design intent and a closer look at the workflow.
+
+## Get started
+
+1. In Obsidian Desktop, go to **Settings → Community plugins → Browse**, search for **Target Copy**, install it and enable it.
+2. Open a note. Select a passage to copy only that part, or leave the selection empty for the whole note.
+3. Click the copy icon on the ribbon or run **Copy for target…**. Choose a destination and paste. For a check first, enable **Preview before copying** before choosing a destination.
+
+## What's new in 1.1.0
+
+- **Share externally** removes note properties and Obsidian comments, shows link labels and expands embedded notes, including in Portable Markdown. Review the preview before sharing. Embedded notes can contain private text.
+- **Keep source markup** retains properties, comments, wikilinks and note references. **Original source** copies the exact source. **Custom** keeps your existing choices after upgrading. Set exceptions in **Copy destinations**.
+- In the editor, put the cursor in a section, table or code block and use its command or context menu. For a section, choose whether to include subsections. **Configure hotkeys** opens the matching commands.
+- **Export Markdown with images** previews a Markdown file and its image count. Confirm to create a new folder at the vault root. Move the whole folder together to preserve the relative links. Remote images stay linked. Missing images are reported.
+- In **Advanced settings**, opt into WebP compression when local PNG, JPEG, BMP or WebP images exceed a limit. Images that still exceed it use placeholders. Export copies the original local assets.
+
+[Full changes](CHANGELOG.md) · [Manual installation](#manual-installation)
 
 ## Why destination-aware copying?
 
@@ -84,6 +100,14 @@ Portable Markdown represents highlighted text with inline `<mark>` elements.
 
 ## Screenshots
 
+### Check the scope and preview a copy
+
+Search for a destination with `md`, `微信`, `公众号` or `文档`. The preview shows document structure and text. Your destination app controls the final appearance.
+
+![Destination picker with file and selection size](docs/images/picker.png)
+
+![Preview of a project update for Google Docs](docs/images/preview.png)
+
 ### Choose a destination from the context menu
 
 Hover **Copy for target…** to open the enabled destinations, then choose one to
@@ -143,18 +167,16 @@ image references without counting them.
 
 Every conversion runs inside Obsidian. Target Copy processes the selection or
 note chosen by the user, expands referenced local Markdown notes, resolves vault images when image embedding
-is enabled, and writes the destination format to the system clipboard. Remote
+is enabled, and writes the destination format to the system clipboard. Confirmed exports create files in a new folder without changing the clipboard. Remote
 image references remain URLs for the destination editor to handle.
 
 ## Manual installation
 
-1. Run `npm ci` and `npm run build` in this directory.
+1. Download `main.js`, `manifest.json` and `styles.css` from the [1.1.0 release](https://github.com/tanjialin-labs/target-copy/releases/tag/1.1.0).
 2. Create `<your-vault>/.obsidian/plugins/target-copy/`.
 3. Copy `main.js`, `manifest.json`, and `styles.css` into that directory.
 4. Reload Obsidian, open **Settings → Community plugins**, and enable
    **Target Copy**.
-
-The release archive contains exactly those three installable files.
 
 ## Commands
 
@@ -168,13 +190,17 @@ so the command palette stays compact.
 - `Target Copy: Cancel copy` while a conversion is running
 - `Target Copy: Last copy details`
 - `Target Copy: Copy for …` for each enabled destination
+- `Target Copy: Preview before copying` for the default destination
+- `Target Copy: Export Markdown with images`
+- `Target Copy: Copy section without subsections` and `Copy section with subsections`
+- `Target Copy: Copy current code block` and `Copy current table`
 
 ## Compatibility notes
 
 - Slack receives rich HTML plus readable plain text for its message editor.
 - Mermaid, SVG, Dataview, Excalidraw, and other plugin syntax is preserved as
   editable source for the destination application to render.
-- Version 1.0.4 targets Obsidian Desktop and its desktop clipboard implementation.
+- Version 1.1.0 targets Obsidian Desktop and its desktop clipboard implementation.
 - Word and WPS receive Office-friendly HTML; the receiving editor controls its final layout.
 - The WeChat editor may re-upload pasted images. Always confirm every image in
   the editor before publishing.
@@ -186,8 +212,8 @@ npm ci
 npm run check
 ```
 
-`npm run dev` starts an esbuild watcher. Release archives package the generated
-`main.js` with `manifest.json` and `styles.css`.
+`npm run dev` starts an esbuild watcher. GitHub Releases provide three separate
+assets named `main.js`, `manifest.json` and `styles.css`.
 
 The conversion pipeline is:
 

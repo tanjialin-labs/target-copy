@@ -52,36 +52,65 @@ export class TargetCopySettingTab extends PluginSettingTab {
           this.plugin.getEnabledTargets().map(({ id }) => [id, targetText(lang, id).label]),
         ) },
       },
-      { type: "group", heading: msg("destinations"), cls: "target-copy-settings", items: [
-        { name: msg("destinationOrder"), desc: msg("destinationsDesc"), render: row => {
-          row.addButton(button => {
-            button.buttonEl.dataset.targetCopyFocus = "reorder";
-            button.setButtonText(msg(this.reordering ? "done" : "reorder")).onClick(() => {
-            this.reordering = !this.reordering;
-            this.refreshSettings();
-          }); });
-        } },
-        ...targets.flatMap(id => this.destinationRows(id, lang)),
-      ] },
+      { name: msg("preset"), desc: msg(`${this.plugin.settings.preset}Desc`),
+        control: { type: "dropdown", key: "preset", options: this.presetOptions(lang) } },
+      { name: msg("shortcuts"), desc: msg("shortcutHint"), render: row => {
+        row.addButton(button => button.setButtonText(msg("shortcuts")).onClick(() => {
+          const settings = (this.app as App & { setting?: { openTabById?: (id: string) => { setQuery?: (query: string) => void } | undefined } }).setting;
+          const tab = settings?.openTabById?.("hotkeys");
+          if (tab?.setQuery) tab.setQuery(this.plugin.manifest.name);
+          else new Notice(msg("shortcutHint"));
+        }));
+      } },
       { type: "group", heading: msg("copyContent"), items: [
         toggle("includeTitle", "includeTitle", "includeTitleDesc"),
-        toggle("stripFrontmatter", "removeFrontmatter", "removeFrontmatterDesc"),
-        toggle("stripComments", "removeComments", "removeCommentsDesc"),
-        { name: msg("internalLinks"), desc: msg("internalLinksDesc"),
-          control: { type: "dropdown", key: "internalLinkMode", options: this.linkOptions(lang) } },
-        toggle("embedLocalImages", "embedImages", "embedImagesDesc"),
+        ...this.customContent(lang, toggle),
       ] },
-      toggle("showNotices", "showNotices", "showNoticesDesc"),
-      toggle("showCompatibilityNotices", "showCompatibilityNotices", "showCompatibilityNoticesDesc"),
+      { type: "page", name: msg("destinations"), desc: msg("destinationsDesc"), items: [
+        { type: "group", cls: "target-copy-settings", items: [
+          { name: msg("destinationOrder"), desc: msg("destinationsDesc"), render: row => {
+            row.addButton(button => {
+              button.buttonEl.dataset.targetCopyFocus = "reorder";
+              button.setButtonText(msg(this.reordering ? "done" : "reorder")).onClick(() => {
+                this.reordering = !this.reordering;
+                this.refreshSettings();
+              });
+            });
+          } },
+          ...targets.flatMap(id => this.destinationRows(id, lang)),
+        ] },
+      ] },
+      { type: "group", heading: msg("feedback"), items: [
+        toggle("showNotices", "showNotices", "showNoticesDesc"),
+        toggle("showCompatibilityNotices", "showCompatibilityNotices", "showCompatibilityNoticesDesc"),
+      ] },
       { name: msg("language"), desc: msg("languageDesc"), control: { type: "dropdown", key: "language",
         options: { system: msg("languageSystem"), en: "English", "zh-CN": "简体中文", "zh-TW": "繁體中文", ja: "日本語", de: "Deutsch" } } },
       { type: "page", name: msg("advancedSettings"), desc: msg("advancedSettingsDesc"), items: [
+        toggle("compressOversize", "compress", "compressDesc"),
         this.limitRow("maxImageSizeMb", "maxImage", lang, true),
         this.limitRow("maxTotalImageSizeMb", "maxTotalImages", lang, true),
         this.limitRow("maxEmbedCount", "maxEmbedCount", lang),
         this.limitRow("maxEmbedDepth", "maxEmbedDepth", lang),
       ] },
       { name: msg("settingsTitle"), desc: msg("privacy") },
+    ];
+  }
+
+  private presetOptions(lang: UiLanguage) {
+    return { custom: t(lang, "custom"), share: t(lang, "share"), preserve: t(lang, "preserve") };
+  }
+
+  private customContent(lang: UiLanguage, toggle: (key: keyof TargetCopySettings, name: LabelKey, desc: LabelKey) => SettingGroupItem): SettingGroupItem[] {
+    if (this.plugin.settings.preset !== "custom") return [];
+    const msg = (key: LabelKey) => t(lang, key);
+    return [
+      toggle("stripFrontmatter", "removeFrontmatter", "removeFrontmatterDesc"),
+      toggle("stripComments", "removeComments", "removeCommentsDesc"),
+      { name: msg("internalLinks"), desc: msg("internalLinksDesc"),
+        control: { type: "dropdown", key: "internalLinkMode", options: this.linkOptions(lang) } },
+      toggle("expandEmbeds", "expand", "expandDesc"),
+      toggle("embedLocalImages", "embedImages", "embedImagesDesc"),
     ];
   }
 
@@ -152,8 +181,16 @@ export class TargetCopySettingTab extends PluginSettingTab {
     }];
     if (!this.reordering && enabled && this.expandedTarget === id) {
       const booleanOptions = { enabled: t(lang, "enabledOption"), disabled: t(lang, "disabledOption") };
-      rows.push(this.preferenceRow(id, "includeTitle", "includeTitle", booleanOptions, lang),
+      rows.push(this.preferenceRow(id, "preset", "preset", this.presetOptions(lang), lang),
+        this.preferenceRow(id, "includeTitle", "includeTitle", booleanOptions, lang));
+      const state = this.plugin.settings;
+      if ((state.targetPreferences[id]?.preset ?? state.preset) !== "custom") return rows;
+      rows.push(this.preferenceRow(id, "stripFrontmatter", "removeFrontmatter", booleanOptions, lang),
+        this.preferenceRow(id, "stripComments", "removeComments", booleanOptions, lang),
         this.preferenceRow(id, "internalLinkMode", "internalLinks", this.linkOptions(lang), lang));
+      if (id !== "markdown") {
+        rows.push(this.preferenceRow(id, "expandEmbeds", "expand", booleanOptions, lang));
+      }
       if (getTarget(id).richText || id === "html-source") {
         rows.push(this.preferenceRow(id, "embedLocalImages", "embedImages", booleanOptions, lang));
       }
@@ -177,7 +214,9 @@ export class TargetCopySettingTab extends PluginSettingTab {
             const preferences = this.plugin.settings.targetPreferences;
             const updated = { ...preferences[id] };
             if (value === "inherit") delete updated[field];
-            else if (field !== "internalLinkMode") updated[field] = value === "enabled";
+            else if (field === "preset") {
+              if (value === "custom" || value === "share" || value === "preserve") updated.preset = value;
+            } else if (field !== "internalLinkMode") updated[field] = value === "enabled";
             else if (value === "markdown" || value === "text" || value === "source") updated[field] = value;
             void this.setControlValue("targetPreferences", { ...preferences, [id]: updated });
           });

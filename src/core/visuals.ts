@@ -6,6 +6,7 @@ import { createDetachedEl } from "./dom-context";
 
 export interface VisualProcessingResult {
   converted: number;
+  imageIssues: string[];
   warnings: string[];
 }
 
@@ -85,6 +86,7 @@ export async function processRenderedVisuals(
   const warnings: string[] = [];
   if (richText) new ImageBudget(limits, language, warnings).registerExistingImages(root);
 
+  const imageIssues = [...warnings];
   for (const canvas of [...root.querySelectorAll<HTMLCanvasElement>("canvas")]) {
     const label = visualLabel(canvas, language);
     warnings.push(t(language, "canvasSourceWarning", { name: label }));
@@ -105,7 +107,7 @@ export async function processRenderedVisuals(
     }
   }
 
-  return { converted: 0, warnings };
+  return { converted: 0, warnings, imageIssues };
 }
 
 function visualLabel(element: Element, language: UiLanguage): string {
@@ -223,5 +225,5 @@ class ImageBudget {
 
 function formatMegabytes(bytes: number): string {
   const value = bytes / (1024 * 1024);
-  return Number.isInteger(value) ? String(value) : value.toFixed(1);
+  return String(value);
 }

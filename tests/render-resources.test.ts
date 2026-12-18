@@ -23,7 +23,7 @@ describe("local resource rendering", () => {
     ['![A `code` label](<folder/a b.png>)', "folder/a b.png", "A `code` label"],
     ['![Alt](folder/a(b).png)', "folder/a(b).png", "Alt"],
     ['![Alt][pic]\n\n[pic]: photo.png "Title"', "photo.png", "Alt"],
-    ['![[photo.png|100x200]]', "photo.png", "100x200"],
+    ['![[photo.png|100x200]]', "photo.png", "photo.png"],
   ])("restores %s after the native renderer completes", async (source, path, alt) => {
     calls.values.length = 0;
     const session = await renderNote(app as never, source!, "Main.md", protect);
@@ -31,6 +31,10 @@ describe("local resource rendering", () => {
     const image = session.root.querySelector("img");
     expect(image?.getAttribute("src")).toBe(path);
     expect(image?.getAttribute("alt")).toBe(alt);
+    if (source?.includes("100x200")) {
+      expect(image?.getAttribute("width")).toBe("100");
+      expect(image?.getAttribute("height")).toBe("200");
+    }
     session.dispose();
   });
 

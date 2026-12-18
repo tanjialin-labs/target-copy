@@ -6,6 +6,7 @@ import { collectReferenceDefinitions } from "./references";
 export type CopyScope = Pick<CopyInput, "title" | "sourcePath" | "isSelection" | "sourceFormat" | "renderedHtml">;
 
 export interface CopySnapshot extends CopyScope {
+  selectionLength?: number;
   readMarkdown: () => string | Promise<string>;
   readDefinitions?: () => string;
 }
@@ -22,7 +23,7 @@ export function captureCopyInput(app: App, requestedFile?: TFile): CopySnapshot 
       if (!requestedFile) {
         const renderedHtml = getReadingViewSelection(view.containerEl);
         if (renderedHtml !== null) {
-          return { ...scope, isSelection: true, renderedHtml, readMarkdown: () => "" };
+          return { ...scope, isSelection: true, renderedHtml, selectionLength: view.containerEl.ownerDocument?.getSelection()?.toString().length ?? 0, readMarkdown: () => "" };
         }
       }
     } else {
@@ -30,7 +31,7 @@ export function captureCopyInput(app: App, requestedFile?: TFile): CopySnapshot 
       // Hold the editor revision while the menu owns focus. Parse it only on copy.
       const documentText = view.editor.getValue();
       if (selection !== null) {
-        return { ...scope, isSelection: true, readMarkdown: () => selection,
+        return { ...scope, isSelection: true, selectionLength: selection.length, readMarkdown: () => selection,
           readDefinitions: () => collectReferenceDefinitions(documentText, selection) };
       }
       return { ...scope, isSelection: false, readMarkdown: () => documentText };

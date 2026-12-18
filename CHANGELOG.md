@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.1.0 - 2026-12-18
+
+### English
+
+**Preview a copy, share a section or export a note with its images.** Existing settings carry over under **Custom**. The minimum desktop version remains Obsidian 1.13.7.
+
+- Choose **Share externally** to remove note properties and Obsidian comments, show internal link labels and expand embedded notes. **Keep source markup** retains properties, comments, wikilinks and note references. Set a preset globally or per destination. Use **Original source** for an exact copy.
+- Check the selection, file, output size, removed content, image counts and warnings before copying. The picker adds quick access to the default and last destinations, search aliases, and labels for apps and formats.
+- Copy the current section with or without subsections, a code block or a table from the editor. Configure hotkeys directly from settings.
+- Confirm **Export Markdown with images** to create a new folder in the current vault. The Markdown file uses relative links to local image copies. Remote images remain linked. Existing files and clipboard contents stay untouched.
+- Track progress for embedded notes and images. Independent work runs in small batches. Optionally compress oversized local raster images to WebP. Images that still exceed the limits use placeholders. Last copy details lists image issues separately.
+- Fixed Reading view selections turning into whole-note copies after a command search. Empty filtered results leave the clipboard intact. Cancellation ends when writing begins.
+- Fixed empty YAML blocks removing body text, properties in nested notes and comments in footnotes surviving removal, duplicate titles, URL padding being treated as highlighting, and untitled callouts consuming the following line.
+- Fixed cross-folder image paths and dimensions. Reading view copies no longer expose desktop image URLs when embedding is disabled or an image is over budget.
+- Updated the development dependency lockfile without adding runtime packages.
+
+### 中文
+
+**支持复制前预览、按章节复制和带图导出。** 升级后沿用原有设置，归入「自定义」预设。最低版本仍为 Obsidian 桌面端 1.13.7。
+
+- 新增「对外分享」「保留原文」「自定义」三种预设，可全局使用，也可按目标单独配置。对外分享会移除笔记属性和 Obsidian 注释、仅显示双链名称并展开内嵌笔记。保留原文会保留属性、注释、双链和笔记引用。逐字复制请用「原始源码」。
+- 复制前可预览文件、选区、输出大小、移除内容的数量、图片统计和兼容性提醒。选择窗口新增默认和上次目标快捷入口、搜索别名，以及应用和格式标识。
+- 编辑器可单独复制当前章节，选择是否包含子章节，也可直接复制当前代码块或表格。设置页新增快捷键入口。
+- 确认「导出 Markdown 和图片」后，在当前仓库新建文件夹，将本地图片复制到其中并改用相对路径。远程图片保留链接，已有文件和剪贴板保持不变。
+- 笔记展开和图片处理支持分批并行与进度提示。超限的本地位图可选择压缩为 WebP，仍超限时使用占位文字。「上次复制详情」会单独列出图片问题。
+- 修复阅读视图选区在命令面板搜索后变成全文的问题。过滤后没有内容时保留剪贴板，开始写入后停止提供取消操作。
+- 修复空 YAML 误删正文、嵌套笔记属性与脚注注释未按设置移除、标题重复、网址末尾等号被识别为高亮，以及无标题提示框吞掉下一行的问题。
+- 修复跨目录图片路径和尺寸处理。阅读视图选中的图片关闭内嵌或超过限制时，复制结果不再带出本机图片地址。
+- 更新开发工具依赖锁文件，未新增运行时依赖。
+
 ## 1.0.4 - 2026-11-20
 
 ### English

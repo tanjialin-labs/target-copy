@@ -15,9 +15,10 @@ conversion pipeline locally.
   built from this repository's TypeScript source under the repository MIT
   License.
 
-The runtime dependency boundary consists of the host APIs above. Local images
-are read through the Obsidian Vault API when the copied content references them
-and image embedding is enabled.
+The runtime dependency boundary consists of the host APIs above. Target Copy uses the Obsidian Vault API to read referenced local images when
+embedding them in copied content or saving a confirmed Markdown export. Export
+creates a new folder and copies original images. Optional WebP compression
+uses desktop browser APIs and only affects clipboard output.
 
 ## Direct development dependencies
 

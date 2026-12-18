@@ -119,3 +119,73 @@
 .target-copy-details__facts dd {
   margin: 0;
 }
+
+.target-copy-picker__scope {
+  overflow-wrap: anywhere;
+}
+
+.target-copy-picker__actions,
+.target-copy-picker__actions label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.target-copy-picker__actions {
+  margin-top: 8px;
+}
+
+.target-copy-picker__actions button {
+  font-size: var(--font-ui-smaller);
+  height: auto;
+  min-height: 28px;
+  white-space: normal;
+}
+
+.target-copy-picker__actions label {
+  margin-inline: 4px;
+  color: var(--text-normal);
+  cursor: pointer;
+}
+
+.target-copy-preview {
+  overflow-wrap: anywhere;
+  font-size: var(--font-ui-small);
+  color: var(--text-muted);
+}
+
+.target-copy-preview details {
+  margin-top: 12px;
+  color: var(--text-normal);
+}
+
+.target-copy-preview summary {
+  cursor: pointer;
+  font-weight: var(--font-semibold);
+}
+
+.target-copy-preview__body {
+  overflow: auto;
+  max-height: 36vh;
+  background: var(--background-secondary);
+  border-radius: var(--radius-m);
+  margin: 8px 0;
+  padding: 12px;
+  user-select: text;
+}
+
+pre.target-copy-preview__body {
+  white-space: pre-wrap;
+  font-size: var(--font-ui-small);
+}
+
+.target-copy-preview__body img {
+  max-width: 100%;
+  max-height: 22vh;
+}
+
+.target-copy-preview__body :is(th, td) {
+  border: 1px solid var(--background-modifier-border);
+  padding: 4px;
+}

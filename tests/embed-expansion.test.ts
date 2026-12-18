@@ -7,6 +7,8 @@ vi.mock("../src/core/render", () => ({ renderMarkdown: async (_app: unknown, mar
   root.innerHTML = markdown;
   return { root, dispose: () => root.remove() };
 } }));
+import { prepareMarkdown } from "../src/core/markdown";
+import { DEFAULT_SETTINGS } from "../src/types";
 import { renderNote } from "../src/core/render-note";
 const protect = (source: string) => source;
 function appWith(notes: Record<string, string>) {
@@ -79,5 +81,38 @@ describe("embedded note expansion", () => {
       Array(200).fill("![[Part]]").join("\n\n"), "Main.md", protect, controller.signal);
     window.setTimeout(() => controller.abort(), 0);
     await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+  });
+});
+
+describe("embedded note policies", () => {
+  it("filters properties and comments at every level and reports each expansion", async () => {
+    const app = appWith({
+      "A.md": "---\nprivate: first\n---\nA body %%internal%%\n\n![[B]]",
+      "B.md": "---\nprivate: second\n---\nB body %%secret%%",
+    });
+    const counts = { properties: 0, comments: 0 };
+    const progress = vi.fn();
+    const result = await renderNote(app as never, "![[A]]", "Main.md", protect, undefined, [], new Map(),
+      { remaining: Infinity }, {
+        prepareNested: (markdown, isSelection) => prepareMarkdown({ markdown, isSelection, title: "", sourcePath: "" },
+          { ...DEFAULT_SETTINGS, stripFrontmatter: true, stripComments: true }, counts),
+        progress,
+      });
+    expect(result.root.textContent).toContain("A body");
+    expect(result.root.textContent).toContain("B body");
+    expect(result.root.textContent).not.toMatch(/private|internal|secret/);
+    expect(counts).toEqual({ properties: 2, comments: 2 });
+    expect(progress).toHaveBeenCalledTimes(2);
+    result.dispose();
+  });
+
+  it("retains literal note embeds without reading their content when expansion is disabled", async () => {
+    const app = appWith({ "Part.md": "Unrequested text" });
+    const read = vi.spyOn(app.vault, "cachedRead");
+    const result = await renderNote(app as never, "![[Part]]", "Main.md", protect, undefined, [], new Map(),
+      { remaining: Infinity }, { expand: false });
+    expect(result.root.textContent).toBe("![[Part]]");
+    expect(read).not.toHaveBeenCalled();
+    result.dispose();
   });
 });

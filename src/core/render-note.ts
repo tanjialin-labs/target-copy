@@ -11,6 +11,9 @@ import type { UiLanguage } from "../types";
 export interface RenderNoteOptions {
   language?: UiLanguage;
   maxDepth?: number;
+  prepareNested?: (text: string, fragment: boolean) => string;
+  expand?: boolean;
+  progress?: (count: number) => void;
   fragment?: string;
   renders?: Map<string, { html: string; timedOut: boolean }>;
 }
@@ -60,8 +63,9 @@ export async function renderNote(
       const [path = "", fragment = ""] = target.split("#", 2);
       const file = app.metadataCache.getFirstLinkpathDest(path || sourcePath, sourcePath);
       if (/\.(?:avif|bmp|gif|jpe?g|png|svg|webp)$/i.test(file?.path || path)) {
-        return holdResource(imageHtml(path, alias || path, ""));
+        return holdResource(imageHtml(target, alias || path, ""));
       }
+      if (options.expand === false) return "<code>" + escapeHtml(original) + "</code>";
       if (!file || file.extension !== "md") {
         if (!file) warnings.push(t(language, "embedMissingWarning", { name: target }));
         return `<code>${escapeHtml(original)}</code>`;
@@ -100,22 +104,23 @@ export async function renderNote(
       const html = resources[Number(value.slice(token.length))];
       if (html !== undefined) slot.replaceWith(parseHtmlFragment(session.root.ownerDocument, html));
     }
-    for (const [index, embed] of embeds.entries()) {
+    const expand = async (index: number) => {
+      const embed = embeds[index]!;
       signal?.throwIfAborted();
       if (index > 0 && index % 16 === 0) await yieldForCancellation(signal);
       const slot = session.root.querySelector<HTMLElement>(`[data-target-copy-embed="${token}${index}"]`);
-      if (!slot) continue;
+      if (!slot) return;
       if (budget.remaining <= 0) {
         slot.textContent = embed.original;
         warnings.push(t(language, "embedCountWarning", { name: embed.original }));
-        continue;
+        return;
       }
       if (!cache.has(embed.path)) {
         const file = app.vault.getFileByPath(embed.path);
         if (!file) {
           slot.textContent = embed.original;
           warnings.push(t(language, "embedMissingWarning", { name: embed.original }));
-          continue;
+          return;
         }
         cache.set(embed.path, app.vault.cachedRead(file));
       }
@@ -124,9 +129,10 @@ export async function renderNote(
       if (selected === null || budget.remaining-- <= 0) {
         slot.textContent = embed.original;
         warnings.push(t(language, selected === null ? "embedMissingWarning" : "embedCountWarning", { name: embed.original }));
-        continue;
+        return;
       }
-      const nested = await renderNote(app, selected, embed.path, protect, signal, [...ancestors, ownKey], cache, budget,
+      const body = options.prepareNested?.(selected, Boolean(embed.fragment)) ?? selected;
+      const nested = await renderNote(app, body, embed.path, protect, signal, [...ancestors, ownKey], cache, budget,
         { ...options, fragment: embed.fragment, renders });
       try {
         session.timedOut = Boolean(session.timedOut || nested.timedOut);
@@ -136,6 +142,22 @@ export async function renderNote(
         slot.replaceChildren(...[...nested.root.childNodes].map((node) => node.cloneNode(true)));
         slot.removeAttribute("data-target-copy-embed");
       } finally { nested.dispose(); }
+      options.progress?.(1);
+    };
+    // A finite budget must be spent in document order. Only parallelize distinct top-level siblings.
+    const parallel = !ancestors.length && !Number.isFinite(budget.remaining);
+    for (let first = 0; first < embeds.length;) {
+      const paths = new Set<string>();
+      const group: Promise<void>[] = [];
+      while (first < embeds.length && group.length < (parallel ? 4 : 1)) {
+        const path = embeds[first]!.path;
+        if (paths.has(path)) break;
+        paths.add(path);
+        group.push(expand(first++));
+      }
+      const completed = await Promise.allSettled(group);
+      const failure = completed.find(result => result.status === "rejected");
+      if (failure) throw failure.reason;
     }
     return session;
   } catch (error) { session.dispose(); throw error; }
@@ -167,5 +189,5 @@ function escapeHtml(value: string): string {
 function imageHtml(path: string, alt: string, title: string): string {
   const dimensions = alt.match(/^(\d+)(?:x(\d+))?$/);
   const size = dimensions ? ` width="${dimensions[1]}"${dimensions[2] ? ` height="${dimensions[2]}"` : ""}` : "";
-  return `<img src="${escapeHtml(path)}" alt="${escapeHtml(alt)}"${title ? ` title="${escapeHtml(title)}"` : ""}${size}>`;
+  return `<img src="${escapeHtml(path)}" alt="${escapeHtml(dimensions ? path.split("/").pop() || path : alt)}"${title ? ` title="${escapeHtml(title)}"` : ""}${size}>`;
 }

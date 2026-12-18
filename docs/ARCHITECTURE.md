@@ -35,7 +35,7 @@ editor, reading selection, or note
 - **src/core/render.ts**: performs bounded rendering in an inert document with cancellation and timeout status.
 - **src/core/render-note.ts**: resolves local transclusions with per-copy caching, cycle detection, and optional expansion limits.
 - **src/core/dom.ts**: keeps safe source structure and makes executable content inert.
-- **src/core/assets.ts**: embeds referenced local images with their original bytes.
+- **src/core/assets.ts**: embeds original bytes by default, with opt-in WebP conversion for oversized raster images.
 - **src/core/image-paths.ts**: shared Vault image resolution, URL decoding, and portable references for source and rendered input.
 - **src/core/visuals.ts**: preserves SVG and Canvas markup.
 - **src/core/converter.ts**: orchestrates the pipeline.
@@ -50,11 +50,19 @@ editor, reading selection, or note
 - **src/adapters/text.ts**: readable text and aligned text tables.
 - **src/adapters/index.ts**: selects the adapter and adds compatibility warnings.
 
+- **src/core/scope.ts** holds a Reading view selection while a command search owns focus and finds the current editor section, table or code block.
+- **src/preview.ts** displays the prepared text, limited HTML structure, counts and warnings. Confirmation reuses the prepared result.
+- **src/core/export.ts** plans relative asset paths and creates a new folder in the vault only after confirmation.
+
 ## Local data flow
 
 The selected note or selection enters the conversion pipeline, referenced Vault
 images are resolved when embedding is enabled, and the result is written to the
-system clipboard. Source notes remain the input of the operation.
+system clipboard. Source notes remain unchanged. A separate export action creates a
+new Markdown file and copies referenced local images under an assets directory.
+It uses vault APIs, leaves remote references in place and never writes to the clipboard.
+Copy cancellation ends before the clipboard write. Saving the last destination
+does not delay feedback or keep cancellation available.
 
 These properties are checked by tests, static scans, and the official Obsidian
 ESLint configuration.
@@ -66,12 +74,17 @@ clipboard formats. User-authored content and editable source are preserved by
 default. Optional removal or conversion settings represent explicit user choices.
 
 Executable HTML and plugin code blocks remain visible, inert source throughout
-conversion. Original-source export bypasses transformations; HTML-source export
-writes markup as text. Image reads are cached per copy and retain original bytes.
+conversion. Original source bypasses transformations. HTML source writes markup as text.
+Up to three image reads can run together unless a total budget requires sequential
+allocation. The default retains original bytes. Opt-in WebP compression only affects
+oversized local PNG, JPEG, BMP or WebP images in the clipboard payload.
 Source ranges are captured before the picker opens. A new copy cancels the
 previous conversion, and renderer components are disposed on completion,
 cancellation, failure, and timeout.
 
+The selected preset is applied after destination overrides. Nested notes use the
+same property and comment filters as the parent. Independent first-level note
+embeds run in groups of up to four when there is no shared count limit.
 Embedded-note source reads and base renders are cached for one conversion. The
 render cache holds up to 16 entries, each with at most 131,072 source characters and
 131,072 HTML characters. Expansion limits are user-configurable; zero means

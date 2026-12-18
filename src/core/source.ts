@@ -1,5 +1,7 @@
+export const FRONTMATTER_PATTERN = /^\uFEFF?---[\t ]*\r?\n(?:[^\n]*\n)*?(?:---|\.\.\.)[\t ]*(?:\r?\n|$)/;
+
 export interface SourceSegment {
-  kind: "text" | "fence" | "code" | "html" | "comment" | "math" | "image";
+  kind: "text" | "fence" | "code" | "html" | "comment" | "math" | "image" | "destination";
   value: string;
   body?: string;
   info?: string;
@@ -24,7 +26,7 @@ export function sourceSegments(source: string): SourceSegment[] {
   };
   while (index < source.length) {
     if (index === 0) {
-      const frontmatter = source.match(/^\uFEFF?---[\t ]*\r?\n[\s\S]*?\r?\n(?:---|\.\.\.)[\t ]*(?:\r?\n|$)/)?.[0];
+      const frontmatter = source.match(FRONTMATTER_PATTERN)?.[0];
       if (frontmatter) { push({ kind: "code", value: frontmatter }, frontmatter.length); continue; }
     }
     if (index === 0 || source[index - 1] === "\n") {
@@ -76,6 +78,10 @@ export function sourceSegments(source: string): SourceSegment[] {
     if (source.startsWith("![", index) && !source.startsWith("![[", index) && !isEscaped(source, index)) {
       const image = readImage(source, index);
       if (image) { push(image.segment, image.end); continue; }
+    }
+    if (source.startsWith("](", index) && !isEscaped(source, index)) {
+      const end = linkEnd(source, index + 2);
+      if (end !== null) { push({ kind: "destination", value: source.slice(index, end) }, end); continue; }
     }
     if (source.startsWith("%%", index)) {
       const closing = source.indexOf("%%", index + 2);
@@ -144,6 +150,12 @@ class SourceContainers {
     this.widths.length = matched;
     let rest = line.slice(offset);
     while (rest.trim()) {
+      const footnote = rest.match(/^ {0,3}\[\^[^\]\n]+\]:[ \t]*/);
+      if (footnote) {
+        this.widths.push(4);
+        rest = rest.slice(footnote[0].length);
+        continue;
+      }
       const quote = rest.match(/^ {0,3}> ?/);
       if (quote) {
         this.widths.push(0);
@@ -197,6 +209,22 @@ function expandTabs(line: string): string {
     column += padding;
     return part + " ".repeat(padding);
   }).join("");
+}
+
+function linkEnd(source: string, start: number): number | null {
+  let depth = 1;
+  let quoted = "";
+  for (let at = start; at < source.length; at++) {
+    const c = source[at]!;
+    if (c === "\n" && source[at + 1] === "\n") break;
+    if (isEscaped(source, at)) continue;
+    if (quoted) { if (c === quoted) quoted = ""; continue; }
+    if (c === "<" && at === start) quoted = ">";
+    else if ((c === "'" || c === '"') && /\s/.test(source[at - 1]!)) quoted = c;
+    else if (c === "(") depth++;
+    else if (c === ")" && --depth === 0) return at + 1;
+  }
+  return null;
 }
 
 function readImage(source: string, start: number): { segment: SourceSegment; end: number } | null {

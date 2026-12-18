@@ -31,15 +31,16 @@ export function getEditorSelections(editor: EditorSelectionReader): string | nul
   return values.length > 0 ? values.join("\n\n") : null;
 }
 
-export function getReadingViewSelection(container: HTMLElement): string | null {
+export function getReadingViewSelection(container: HTMLElement, savedRanges?: Range[]): string | null {
   const ownerDocument = container.ownerDocument;
   const selection = ownerDocument.getSelection();
-  if (!selection || selection.isCollapsed || selection.rangeCount === 0) return null;
+  const ranges = savedRanges ?? (!selection || selection.isCollapsed ? [] :
+    Array.from({ length: selection.rangeCount }, (_, index) => selection.getRangeAt(index)));
+  if (!ranges.length) return null;
 
   const wrapper = createDetachedEl(ownerDocument, "div");
   let selectedHere = false;
-  for (let index = 0; index < selection.rangeCount; index += 1) {
-    const range = selection.getRangeAt(index);
+  for (const range of ranges) {
     const commonAncestor = range.commonAncestorContainer.nodeType === 1
       ? range.commonAncestorContainer as HTMLElement
       : range.commonAncestorContainer.parentElement;

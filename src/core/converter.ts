@@ -29,6 +29,7 @@ import {
   replaceRenderedMathWithLatex,
   restorePreservedLatexSource,
 } from "./math";
+import { sourceSegments } from "./source";
 import { renderNote } from "./render-note";
 import type { RenderSession } from "./render";
 import { getElementSourcePath } from "./source-context";
@@ -44,6 +45,7 @@ export class TargetConverter {
     target: TargetId,
     settings: TargetCopySettings,
     signal?: AbortSignal,
+    progress?: (message: string) => void,
   ): Promise<AdapterResult> {
     signal?.throwIfAborted();
     settings = settingsForTarget(settings, target);
@@ -53,9 +55,10 @@ export class TargetConverter {
       if (input.renderedHtml !== undefined) throw new Error(t(language, "originalSelectionUnavailable"));
       return { text: input.markdown, warnings: [] };
     }
+    const removed = { properties: 0, comments: 0 };
     const preparedMarkdown = prepareMarkdown(input.referenceDefinitions
       ? { ...input, markdown: `${input.markdown}\n\n${input.referenceDefinitions}` }
-      : input, settings);
+      : input, settings, removed);
     const resolveInternalLink = createInternalLinkResolver(
       this.app,
       input.sourcePath,
@@ -76,10 +79,21 @@ export class TargetConverter {
       },
     };
 
-    if (target === "markdown" && input.renderedHtml === undefined && input.sourceFormat !== "html") {
+    const expandMarkdown = target === "markdown" && settings.preset === "share" &&
+      sourceSegments(preparedMarkdown).some(s => s.kind === "text" && /!\[\[(?![^\]|]+\.(?:avif|bmp|gif|jpe?g|png|svg|webp)(?:\||\]))/i.test(s.value));
+    if (!expandMarkdown && target === "markdown" && input.renderedHtml === undefined && input.sourceFormat !== "html") {
+      const issues: string[] = [];
+      const pathFor = (targetPath: string) => {
+        const resolved = resolveLocalImage(this.app, null, input.sourcePath, targetPath);
+        if (!resolved) {
+          issues.push(t(language, "imageResolveWarning", { name: targetPath }));
+          return null;
+        }
+        return portableImagePath(resolved.file.path, input.sourcePath, resolved.fragment);
+      };
       return {
-        text: toPortableMarkdown(preparedMarkdown, settings, resolveInternalLink),
-        warnings: [],
+        text: toPortableMarkdown(preparedMarkdown, settings, resolveInternalLink, pathFor),
+        warnings: unique(issues), imageIssues: unique(issues), removed,
       };
     }
 
@@ -91,15 +105,20 @@ export class TargetConverter {
         ),
       ),
     );
+    let expanded = 0;
     const renderSession: RenderSession = input.renderedHtml !== undefined || input.sourceFormat === "html"
       ? createRenderedSelection(input.renderedHtml ?? input.markdown)
       : await renderNote(this.app, preparedMarkdown, input.sourcePath, protect, signal, [], new Map(),
         { remaining: settings.maxEmbedCount || Number.POSITIVE_INFINITY },
-        { language, maxDepth: settings.maxEmbedDepth });
+        { language, maxDepth: settings.maxEmbedDepth, expand: settings.expandEmbeds,
+          prepareNested: (markdown, fragment) => prepareMarkdown({ markdown, title: "", sourcePath: "", isSelection: fragment }, settings, removed),
+          progress: count => progress?.(t(language, "progressNotes", { count: expanded += count })),
+        });
 
     try {
       const totalImages = renderSession.root.querySelectorAll("img").length;
-      if (input.sourceFormat === "html" && !input.isSelection && settings.includeTitle && input.title) {
+      if (input.sourceFormat === "html" && !input.isSelection && settings.includeTitle && input.title &&
+          renderSession.root.querySelector(":scope > h1:first-child")?.textContent?.trim() !== input.title.trim()) {
         const heading = createDetachedEl(renderSession.root.ownerDocument, "h1");
         heading.textContent = input.title;
         renderSession.root.prepend(heading);
@@ -113,6 +132,7 @@ export class TargetConverter {
         warnings.push(...replaceRenderedMathWithLatex(renderSession.root, language));
       }
       normalizeResponsiveImages(renderSession.root);
+      const imageStart = warnings.length;
       if (settings.embedLocalImages && (targetDefinition.richText || target === "html-source")) {
         warnings.push(
           ...(await inlineLocalImages(
@@ -122,7 +142,8 @@ export class TargetConverter {
             settings.maxImageSizeMb,
             settings.maxTotalImageSizeMb,
             language,
-            signal,
+            signal, settings.compressOversize,
+            (done, total) => progress?.(t(language, "progressImages", { done, total })),
           )),
         );
       }
@@ -140,16 +161,19 @@ export class TargetConverter {
           maxTotalImageSizeMb: settings.maxTotalImageSizeMb,
         },
       );
+      const imageIssues = unique([...warnings.slice(imageStart), ...visuals.imageIssues]);
       warnings.push(...visuals.warnings);
 
       const result = adaptForTarget(
         target,
         renderSession.root,
-        input.sourceFormat === "html" ? "" : preparedMarkdown,
+        input.sourceFormat === "html" || expandMarkdown ? "" : preparedMarkdown,
         context,
         unique(warnings),
       );
       result.warnings = unique(result.warnings);
+      result.imageIssues = imageIssues;
+      result.removed = removed;
       const images = [...renderSession.root.querySelectorAll("img")].filter(image =>
         image.getAttribute("src") || image.getAttribute("srcset") || image.closest("picture")?.querySelector("source[srcset]"));
       result.images = { total: totalImages, included: images.length,

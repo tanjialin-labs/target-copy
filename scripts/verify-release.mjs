@@ -4,6 +4,9 @@ import { dirname, extname, isAbsolute, join, sep } from "node:path";
 const requiredFiles = [
   "README.md",
   "README.zh-CN.md",
+  "README.zh-TW.md",
+  "README.de.md",
+  "README.ja.md",
   "LICENSE",
   "CHANGELOG.md",
   "CODE_OF_CONDUCT.md",
@@ -25,6 +28,15 @@ const packageJson = await readJson("package.json");
 const manifest = await readJson("manifest.json");
 const versions = await readJson("versions.json");
 const failures = [];
+for (const name of requiredFiles.filter(name => name.startsWith("README"))) {
+  const guide = await readFile(name, "utf8");
+  const mentioned = guide.match(/\b\d+\.\d+\.\d+\b/g) ?? [];
+  check(mentioned.includes(manifest.version) && mentioned.every(value =>
+    value === manifest.version || value === manifest.minAppVersion || !Object.hasOwn(versions, value)),
+  name + " must refer to the current plugin release.");
+}
+const changes = await readFile("CHANGELOG.md", "utf8");
+check(changes.match(/^## (\d+\.\d+\.\d+)/m)?.[1] === manifest.version, "The newest changelog entry must match the manifest.");
 
 check(
   packageJson.version === manifest.version,

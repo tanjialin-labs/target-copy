@@ -16,13 +16,13 @@ export function imageMetadataPath(element: Element): string | null {
 /** Resolves only Vault files; resource URLs never authorize a filesystem read. */
 export function resolveLocalImage(
   app: App,
-  element: Element,
+  element: Element | null,
   sourcePath: string,
-  src = element.getAttribute("src") || "",
+  src = element?.getAttribute("src") || "",
   useMetadata = true,
 ): { file: TFile; fragment: string } | null {
   const candidates: ImageReference[] = [];
-  if (useMetadata) {
+  if (useMetadata && element) {
     for (const value of metadataPaths(element)) {
       if (value) candidates.push(...relativeReferences(value, false));
     }
@@ -47,7 +47,7 @@ export function portableImagePath(filePath: string, sourcePath: string, fragment
   const from = sourcePath.split("/").slice(0, -1);
   const to = filePath.split("/");
   while (from.length && to.length && from[0] === to[0]) { from.shift(); to.shift(); }
-  return [...from.map(() => ".."), ...to].map(part => encodeURIComponent(part)).join("/") + fragment;
+  return [...from.map(() => ".."), ...to].map(part => encodeURIComponent(part).replace(/\(/g, "%28").replace(/\)/g, "%29")).join("/") + fragment;
 }
 
 function metadataPaths(element: Element): Array<string | null> {

@@ -15,13 +15,17 @@ export type TargetId = (typeof TARGET_IDS)[number];
 export type InternalLinkMode = "source" | "text" | "markdown";
 export type LanguagePreference = "system" | "en" | "zh-CN" | "zh-TW" | "ja" | "de";
 export type UiLanguage = Exclude<LanguagePreference, "system">;
+export type Preset = "custom" | "share" | "preserve";
 export type TargetPreferences = Partial<Pick<TargetCopySettings,
-  "includeTitle" | "embedLocalImages" | "internalLinkMode">>;
+  "includeTitle" | "embedLocalImages" | "internalLinkMode" | "preset" | "stripFrontmatter" | "stripComments" | "expandEmbeds">>;
 
 export const LIMIT_MAXIMUMS = { maxImageSizeMb: 500, maxTotalImageSizeMb: 2000, maxEmbedCount: 100000, maxEmbedDepth: 1000 } as const;
 export type LimitKey = keyof typeof LIMIT_MAXIMUMS;
 
 export interface TargetCopySettings {
+  preset: Preset;
+  expandEmbeds: boolean;
+  compressOversize: boolean;
   language: LanguagePreference;
   enabledTargets: TargetId[];
   defaultTarget: TargetId;
@@ -67,6 +71,8 @@ export interface AdapterResult {
   text: string;
   html?: string;
   warnings: string[];
+  imageIssues?: string[];
+  removed?: { properties: number; comments: number };
   images?: { total: number; included: number; embedded: number };
 }
 
@@ -118,6 +124,9 @@ export const TARGETS: readonly TargetDefinition[] = [
 
 export const DEFAULT_SETTINGS: TargetCopySettings = {
   language: "system",
+  preset: "custom",
+  expandEmbeds: true,
+  compressOversize: false,
   enabledTargets: TARGET_IDS.filter((target) => target !== "original-source" && target !== "html-source"),
   defaultTarget: "google-docs",
   lastTarget: null,
@@ -183,6 +192,9 @@ export function normalizeSettings(value: unknown): TargetCopySettings {
   const maxTotalImageSizeMb = loadedTotalImageSizeMb;
 
   return {
+    preset: isPreset(loaded.preset) ? loaded.preset : "custom",
+    expandEmbeds: validBoolean(loaded.expandEmbeds, true),
+    compressOversize: validBoolean(loaded.compressOversize, false),
     language: isLanguagePreference(loaded.language)
       ? loaded.language
       : DEFAULT_SETTINGS.language,
@@ -219,7 +231,17 @@ export function normalizeSettings(value: unknown): TargetCopySettings {
 }
 
 export function settingsForTarget(settings: TargetCopySettings, target: TargetId): TargetCopySettings {
-  return { ...settings, ...settings.targetPreferences[target] };
+  const overrides = settings.targetPreferences[target];
+  const preset = overrides?.preset ?? settings.preset;
+  const effective = { ...settings, ...overrides, preset };
+  if (preset === "custom") return effective;
+  const share = preset === "share";
+  return { ...effective, stripComments: share, stripFrontmatter: share, expandEmbeds: share,
+    embedLocalImages: true, internalLinkMode: share ? "text" : "source" };
+}
+
+function isPreset(value: unknown): value is Preset {
+  return value === "custom" || value === "share" || value === "preserve";
 }
 
 function normalizeTargetOrder(value: unknown): TargetId[] {
@@ -234,6 +256,10 @@ function normalizeTargetPreferences(value: unknown): TargetCopySettings["targetP
     const saved = value[target];
     if (!isRecord(saved)) continue;
     const preferences: TargetPreferences = {};
+    if (isPreset(saved.preset)) preferences.preset = saved.preset;
+    for (const key of ["stripFrontmatter", "stripComments", "expandEmbeds"] as const) {
+      if (typeof saved[key] === "boolean") preferences[key] = saved[key];
+    }
     if (typeof saved.includeTitle === "boolean") preferences.includeTitle = saved.includeTitle;
     if (typeof saved.embedLocalImages === "boolean") preferences.embedLocalImages = saved.embedLocalImages;
     if (["source", "text", "markdown"].includes(String(saved.internalLinkMode))) {

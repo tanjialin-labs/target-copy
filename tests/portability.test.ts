@@ -23,7 +23,7 @@ function rootWith(html: string): HTMLElement {
 }
 
 describe("portable rich content", () => {
-  it("retains the fallback image and original responsive source choices", () => {
+  it("keeps remote responsive options and removes unresolved desktop resource URLs", () => {
     const root = rootWith(`
       <picture>
         <source srcset="https://tracker.example/private.webp 2x">
@@ -35,7 +35,7 @@ describe("portable rich content", () => {
     const image = root.querySelector("img")!;
     expect(root.querySelector("picture > source")?.getAttribute("srcset")).toContain("https://tracker.example/private.webp");
     expect(image.getAttribute("src")).toBe("data:image/png;base64,AA==");
-    expect(image.hasAttribute("srcset")).toBe(true);
+    expect(image.hasAttribute("srcset")).toBe(false);
     expect(image.hasAttribute("sizes")).toBe(true);
   });
 

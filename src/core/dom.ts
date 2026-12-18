@@ -42,6 +42,12 @@ export function normalizeRenderedDom(
   root.querySelectorAll(REMOVE_SELECTORS).forEach((element) => {
     if (!element.closest("svg")) element.remove();
   });
+  if (!context.settings.expandEmbeds) {
+    for (const embed of root.querySelectorAll(".markdown-embed")) {
+      const path = embed.getAttribute("data-embed-path") || embed.getAttribute("src");
+      if (path) embed.replaceWith("![[" + path + "]]");
+    }
+  }
   normalizeCallouts(root);
   normalizeCheckboxes(root);
   normalizeFootnotes(root);
@@ -69,7 +75,7 @@ function restoreTextImageReferences(
   context: ConversionContext,
 ): string[] {
   const warnings: string[] = [];
-  if (context.target !== "markdown" && context.target !== "plain-text") return warnings;
+  const textTarget = context.target === "markdown" || context.target === "plain-text";
   const language = resolveLanguage(context.settings.language);
   const isLocal = (value: string) => /^(?:app|blob|file):/i.test(value);
   const restore = (element: Element, value: string, useMetadata: boolean) =>
@@ -92,16 +98,27 @@ function restoreTextImageReferences(
   }
   root.querySelectorAll<HTMLImageElement>("img").forEach((image) => {
     const source = image.getAttribute("src") || "";
-    if (!isLocal(source)) return;
+    if (!isLocal(source)) {
+      if (textTarget && source && !/^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(source)) {
+        const path = context.resolveImagePath?.(image, source, true);
+        if (path) image.setAttribute("src", path);
+      }
+      return;
+    }
     const path = restore(image, source, true);
-    if (path) image.setAttribute("src", path);
+    if (path && textTarget) image.setAttribute("src", path);
     else {
-      report(image);
+      if (!path || context.settings.embedLocalImages) report(image);
       const placeholder = createDetachedEl(image.ownerDocument, "span");
       placeholder.textContent = `[${image.alt || t(language, "diagramLabel")}]`;
       image.replaceWith(placeholder);
     }
   });
+  for (const element of root.querySelectorAll("img, picture source, .image-embed")) {
+    for (const key of ["src", "data-src", "data-path", "data-original", "data-href"]) {
+      if (isLocal(element.getAttribute(key) || "")) element.removeAttribute(key);
+    }
+  }
   return warnings;
 }
 

@@ -9,6 +9,19 @@ Obsidian 本機完成。
 想了解它的設計初衷與使用情境，可閱讀
 [Target Copy 的產品故事（簡體中文）](https://blog.tanjialin.com/posts/68421)。
 
+## 安裝與快速開始
+
+1. 在 Obsidian 桌面版開啟「設定 → 第三方外掛 → 瀏覽」，搜尋 **Target Copy**，安裝並啟用。
+2. 選取要複製的段落，未選取時會複製整篇筆記。
+3. 點選側邊欄的複製圖示，選擇目標後貼上。需要檢查內容時，先勾選「複製前預覽」。
+
+## 1.1.0 新功能
+
+- 「對外分享」會移除筆記屬性與註解，只顯示連結名稱並展開嵌入的筆記。「保留原文」會保留屬性、註解、雙向連結與筆記參照。「自訂」沿用原有設定。各目標可分別設定。
+- 在編輯器中可複製目前章節、含子章節的內容、程式碼區塊或表格。可從設定頁設定快速鍵。
+- 確認「匯出 Markdown 與圖片」後會在儲存庫根目錄建立新資料夾，以相對路徑連結本機圖片副本。請一起移動整個資料夾。遠端圖片保留網址。
+- 可選擇將超過限制的本機點陣圖壓縮為 WebP，仍超限時以文字代替。複製前可預覽圖片數量、移除項目與相容性提醒。
+
 ## 支援的貼上目標
 
 Google Docs、Microsoft Word / WPS、Notion、Slack、電子郵件、微信公眾號、
@@ -42,12 +55,12 @@ Google Docs、Microsoft Word / WPS、Notion、Slack、電子郵件、微信公�
 
 ## 手動安裝
 
-1. 解壓縮發行檔。
+1. 從 [1.1.0 發行頁面](https://github.com/tanjialin-labs/target-copy/releases/tag/1.1.0) 下載下列三個檔案。
 2. 建立「你的 Vault/.obsidian/plugins/target-copy/」。
 3. 將 main.js、manifest.json、styles.css 放入該資料夾。
 4. 重新載入 Obsidian，並在「設定 → 第三方外掛」中啟用 Target Copy。
 
-版本 1.0.4 面向 Obsidian 桌面端。外掛保留 YAML、註解、連結、公式、
+版本 1.1.0 面向 Obsidian 桌面端。外掛保留 YAML、註解、連結、公式、
 所有程式碼區塊、SVG/Canvas 標記與原始圖片資料，並依照目標應用程式調整外層格式。
 雙向連結預設轉換為可點擊的 Obsidian 連結，也可在設定中保留 `[[原始語法]]`
 或只顯示連結名稱。

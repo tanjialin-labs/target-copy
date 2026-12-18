@@ -9,6 +9,19 @@ gewählten Ziel passt. Die Umwandlung erfolgt vollständig lokal in Obsidian.
 Die Entstehung und den Einsatzkontext beschreibt die
 [Produktgeschichte zu Target Copy (Chinesisch)](https://blog.tanjialin.com/posts/68421).
 
+## Installation und erste Kopie
+
+1. Öffne in Obsidian Desktop **Einstellungen → Community-Plugins → Durchsuchen**, suche **Target Copy** und installiere und aktiviere das Plugin.
+2. Markiere eine Passage oder lasse die Auswahl leer, um die ganze Notiz zu kopieren.
+3. Klicke in der Seitenleiste auf das Kopiersymbol, wähle das Ziel und füge den Inhalt ein. Aktiviere bei Bedarf vorher **Vorschau vor dem Kopieren**.
+
+## Neu in 1.1.0
+
+- **Extern teilen** entfernt Eigenschaften und Kommentare, zeigt Linktexte und löst eingebettete Notizen auf. **Quellsyntax erhalten** behält Eigenschaften, Kommentare, Wikilinks und Notizverweise bei. Deine bisherigen Einstellungen bleiben erhalten und lassen sich pro Ziel anpassen.
+- Kopiere im Editor einen Abschnitt mit oder ohne Unterabschnitte, eine Tabelle oder einen Codeblock. Die Einstellungen führen direkt zu den Tastenkürzeln.
+- **Markdown mit Bildern exportieren** legt nach Bestätigung einen neuen Ordner im Stammverzeichnis des Vaults an. Lokale Bilder werden kopiert und relativ verlinkt. Verschiebe den gesamten Ordner zusammen. Externe Bilder bleiben verlinkt.
+- Optional werden zu große lokale Rasterbilder für die Zwischenablage in WebP umgewandelt. Überschreiten sie weiterhin das Limit, erscheint ein Platzhalter. Die Vorschau zeigt Bildanzahl, entfernte Inhalte und Hinweise.
+
 ## Unterstützte Ziele
 
 Google Docs, Microsoft Word / WPS, Notion, Slack, E-Mail, WeChat Official
@@ -58,13 +71,13 @@ bleiben Bildverweise erhalten, ohne gezählt zu werden.
 
 ## Manuell installieren
 
-1. Das Release-ZIP entpacken.
+1. Lade die drei Dateien des [Releases 1.1.0](https://github.com/tanjialin-labs/target-copy/releases/tag/1.1.0) herunter.
 2. „Vault/.obsidian/plugins/target-copy/“ anlegen.
 3. main.js, manifest.json und styles.css in diesen Ordner kopieren.
 4. Obsidian neu laden und Target Copy unter „Einstellungen → Community Plugins“
    aktivieren.
 
-Version 1.0.4 ist für Obsidian Desktop ausgelegt. YAML, Kommentare,
+Version 1.1.0 ist für Obsidian Desktop ausgelegt. YAML, Kommentare,
 Links, Formeln, alle Codeblöcke, SVG-/Canvas-Markup und ursprüngliche Bilddaten
 bleiben erhalten; das äußere Format wird an das gewählte Ziel angepasst.
 Wikilinks werden standardmäßig zu anklickbaren Obsidian-Links. In den

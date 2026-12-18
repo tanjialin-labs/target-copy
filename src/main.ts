@@ -1,6 +1,7 @@
 import {
   FuzzySuggestModal,
   type Command,
+  type Editor,
   type FuzzyMatch,
   Menu,
   Modal,
@@ -12,7 +13,10 @@ import {
 
 import { writeClipboard } from "./core/clipboard";
 import { TargetConverter } from "./core/converter";
-import { getActiveWindow } from "./core/dom-context";
+import { ReadingScope, blockSnapshot, type BlockKind } from "./core/scope";
+import { planExport, exportMarkdown } from "./core/export";
+import { confirmOutput, hasOutput } from "./preview";
+import { getActiveDocument, getActiveWindow } from "./core/dom-context";
 import { captureCopyInput, materializeCopyInput, type CopyScope, type CopySnapshot } from "./core/input";
 import { LatestTaskQueue } from "./core/latest-task";
 import { resolveLanguage, t, targetText } from "./i18n";
@@ -27,7 +31,16 @@ import {
   type UiLanguage,
 } from "./types";
 
+const blocks = { sectionOnly: "section", sectionTree: "section-tree", codeBlock: "code-block", tableBlock: "table" };
+const blockKinds = Object.keys(blocks) as BlockKind[];
+const aliases: Partial<Record<TargetId, string>> = {
+  markdown: "md markdown", "wechat-official": "微信 微信公众号 公众号 微信公眾號 公眾號 wechat",
+  "google-docs": "文档 文檔 谷歌 Google Docs", word: "文档 文檔 wps docx", email: "邮件 電郵 gmail outlook",
+  "plain-text": "txt", "html-source": "html", "original-source": "raw 源码 原文",
+};
+
 interface CopyDetails {
+  imageIssues?: string[];
   target: TargetId;
   isSelection: boolean;
   warnings: string[];
@@ -45,13 +58,27 @@ export default class TargetCopyPlugin extends Plugin {
   private clipboardWrites = new LatestTaskQueue();
   private dynamicCommandIds: string[] = [];
   private ribbonIcon?: HTMLElement;
-  private writingConversion: AbortController | undefined;
+  private readingScope?: ReadingScope;
   private lastCopyDetails: CopyDetails | undefined;
   private settingsWrites: Promise<void> = Promise.resolve();
 
   async onload(): Promise<void> {
     await this.loadSettings();
     this.converter = new TargetConverter(this.app);
+    this.readingScope = new ReadingScope(this.app);
+    const track = (doc: Document) => {
+      this.registerDomEvent(doc, "selectionchange", () => this.readingScope?.track(doc));
+      this.registerDomEvent(doc, "focusin", () => this.readingScope?.remember(doc), true);
+      this.registerDomEvent(doc, "pointerdown", event => {
+        if (!(event.target as Element | null)?.closest?.(".prompt")) this.readingScope?.clear();
+      }, true);
+      this.registerDomEvent(doc, "keydown", event => {
+        if (event.key === "Escape") this.readingScope?.clear();
+      }, true);
+    };
+    track(this.app.workspace.containerEl.ownerDocument ?? getActiveDocument());
+    this.registerEvent(this.app.workspace.on("window-open", (_, win) => track(win.document)));
+    this.registerEvent(this.app.workspace.on("active-leaf-change", () => this.readingScope?.clear()));
     this.addSettingTab(new TargetCopySettingTab(this.app, this));
 
     this.ribbonIcon = this.addRibbonIcon(
@@ -62,8 +89,8 @@ export default class TargetCopyPlugin extends Plugin {
     this.refreshUserInterface();
 
     this.registerEvent(
-      this.app.workspace.on("editor-menu", (menu) => {
-        this.addPickerMenuItem(menu);
+      this.app.workspace.on("editor-menu", (menu, editor, info) => {
+        this.addPickerMenuItem(menu, undefined, info.file ? { editor, file: info.file } : undefined);
       }),
     );
 
@@ -77,6 +104,7 @@ export default class TargetCopyPlugin extends Plugin {
   }
 
   onunload(): void {
+    this.readingScope?.clear();
     this.activeConversion?.abort();
     this.copySequence += 1;
     this.lastCopyDetails = undefined;
@@ -122,7 +150,7 @@ export default class TargetCopyPlugin extends Plugin {
       id: "cancel-copy",
       name: t(language, "cancelCopy"),
       checkCallback: (checking) => {
-        const available = Boolean(this.activeConversion && this.activeConversion !== this.writingConversion);
+        const available = Boolean(this.activeConversion);
         if (!checking && available) this.cancelCopy();
         return available;
       },
@@ -166,6 +194,28 @@ export default class TargetCopyPlugin extends Plugin {
       },
     });
 
+    for (const kind of blockKinds) {
+      this.registerDynamicCommand({
+        id: "copy-" + blocks[kind], name: t(language, kind),
+        editorCheckCallback: (checking, editor, info) => {
+          if (!info.file || info.file.extension !== "md") return false;
+          if (!checking) this.pickBlock(editor, info.file, kind);
+          return true;
+        },
+      });
+    }
+    for (const action of ["preview", "export"] as const) {
+      this.registerDynamicCommand({
+        id: action === "preview" ? "preview-copy" : "export-markdown",
+        name: t(language, action === "preview" ? "preview" : "exportFile"),
+        checkCallback: checking => {
+          if (!this.hasMarkdownFile()) return false;
+          if (!checking) void this.copyTo(action === "preview" ? this.settings.defaultTarget : "markdown", undefined, undefined, action);
+          return true;
+        },
+      });
+    }
+
     for (const target of this.getEnabledTargets()) {
       const label = targetText(language, target.id).label;
       this.registerDynamicCommand({
@@ -188,7 +238,13 @@ export default class TargetCopyPlugin extends Plugin {
     this.dynamicCommandIds.push(commandId);
   }
 
-  private addPickerMenuItem(menu: Menu, file?: TFile): void {
+  private pickBlock(editor: Editor, file: TFile, kind: BlockKind) {
+    const snapshot = blockSnapshot(editor, file.path, file.basename, kind);
+    if (snapshot) this.openTargetPicker(undefined, snapshot);
+    else new Notice(t(this.getUiLanguage(), "noBlock"));
+  }
+
+  private addPickerMenuItem(menu: Menu, file?: TFile, context?: { editor: Editor; file: TFile }): void {
     const snapshot = captureCopyInput(this.app, file);
     menu.addItem((item) => {
       item
@@ -218,6 +274,13 @@ export default class TargetCopyPlugin extends Plugin {
           }
         });
       }
+      if (context && context.file.extension === "md") {
+        submenu.addSeparator();
+        for (const kind of blockKinds) {
+          submenu.addItem(row => row.setTitle(t(language, kind))
+            .onClick(() => this.pickBlock(context.editor, context.file, kind)));
+        }
+      }
     });
   }
 
@@ -232,7 +295,7 @@ export default class TargetCopyPlugin extends Plugin {
 
   cancelCopy(): void {
     const current = this.activeConversion;
-    if (!current || current === this.writingConversion) return;
+    if (!current) return;
     current.abort();
     this.copySequence += 1;
     this.activeConversion = undefined;
@@ -243,7 +306,11 @@ export default class TargetCopyPlugin extends Plugin {
     new CopyDetailsModal(this, this.lastCopyDetails).open();
   }
 
-  private openTargetPicker(file?: TFile, snapshot = captureCopyInput(this.app, file)): void {
+  private capture(file?: TFile) {
+    return !file && this.readingScope ? this.readingScope.take() : captureCopyInput(this.app, file);
+  }
+
+  private openTargetPicker(file?: TFile, snapshot = this.capture(file)): void {
     new TargetPickerModal(this, file, snapshot).open();
   }
 
@@ -251,7 +318,8 @@ export default class TargetCopyPlugin extends Plugin {
     return /^(md|html?)$/i.test(this.app.workspace.getActiveFile()?.extension || "");
   }
 
-  async copyTo(targetId: TargetId, file?: TFile, snapshot?: CopySnapshot | null): Promise<void> {
+  async copyTo(targetId: TargetId, file?: TFile, snapshot?: CopySnapshot | null,
+    action: "copy" | "preview" | "export" = "copy"): Promise<void> {
     this.activeConversion?.abort();
     const controller = new AbortController();
     this.activeConversion = controller;
@@ -265,14 +333,16 @@ export default class TargetCopyPlugin extends Plugin {
     let progressNotice: Notice | undefined;
     let progressTimer: number | undefined;
 
-    if (!this.isTargetEnabled(targetId)) {
+    let progress: HTMLElement | undefined;
+    let status = t(language, "preparing", { target: targetLabel });
+    if (action !== "export" && !this.isTargetEnabled(targetId)) {
       new Notice(t(language, "targetDisabled", { target: targetLabel }));
       this.activeConversion = undefined;
       return;
     }
 
     try {
-      const captured = snapshot === undefined ? captureCopyInput(this.app, file) : snapshot;
+      const captured = snapshot === undefined ? this.capture(file) : snapshot;
       controller.signal.throwIfAborted();
       if (!captured) {
         new Notice(t(language, "noNote"));
@@ -291,7 +361,7 @@ export default class TargetCopyPlugin extends Plugin {
         progressTimer = ownerWindow.setTimeout(() => {
           if (sequence === this.copySequence) {
             const content = createFragment();
-            content.createDiv({ text: t(language, "preparing", { target: targetLabel }) });
+            progress = content.createDiv({ text: status });
             const cancel = content.createEl("button", { cls: "target-copy-notice__action", text: t(language, "cancelCopy") });
             cancel.addEventListener("click", () => {
               if (this.activeConversion === controller) this.cancelCopy();
@@ -304,16 +374,39 @@ export default class TargetCopyPlugin extends Plugin {
 
       const input = await materializeCopyInput(captured, targetId);
       controller.signal.throwIfAborted();
-      const result = await this.converter.convert(input, targetId, settings, controller.signal);
+      const result = await this.converter.convert(input, targetId, settings, controller.signal, message => {
+        status = message;
+        progress?.setText(message);
+      });
       if (sequence !== this.copySequence) return;
       progressNotice?.hide();
       if (progressTimer !== undefined) ownerWindow.clearTimeout(progressTimer);
+      if (!hasOutput(result, targetId)) {
+        new Notice(t(language, "noOutput"));
+        return;
+      }
+      if (action !== "copy") {
+        const plan = action === "export" ? planExport(this.app, result.text, input.sourcePath) : undefined;
+        const preview = plan ? { ...result, text: plan.output, warnings: [...new Set([
+          ...result.warnings, ...plan.missing.map(name => t(language, "imageResolveWarning", { name })),
+        ])] } : result;
+        const confirmed = await confirmOutput(this.app, {
+          language, targetLabel, scope: describeInput(captured, language) + " · " + captured.sourcePath,
+          result: preview, ...(plan ? { exportCount: plan.assets.length } : {}),
+        }, controller.signal);
+        if (!confirmed || sequence !== this.copySequence) return;
+        if (plan) {
+          this.activeConversion = undefined;
+          const exported = await exportMarkdown(this.app, input.sourcePath, input.title, plan);
+          new Notice(t(language, "exported", { path: exported.path }));
+          return;
+        }
+      }
       const clipboardResult = await this.clipboardWrites.run(
         () => sequence === this.copySequence,
         async () => {
-          this.writingConversion = controller;
-          try { return await writeClipboard(result); }
-          finally { if (this.writingConversion === controller) this.writingConversion = undefined; }
+          this.activeConversion = undefined;
+          return writeClipboard(result);
         },
       );
       if (!clipboardResult || sequence !== this.copySequence) return;
@@ -324,11 +417,14 @@ export default class TargetCopyPlugin extends Plugin {
       this.lastCopyDetails = { target: targetId, isSelection: input.isSelection, warnings: [...result.warnings],
         sourcePath: input.sourcePath, richTextWritten: clipboardResult.richTextWritten,
         elapsedMs: Math.round(ownerWindow.performance.now() - started),
+        ...(result.imageIssues?.length ? { imageIssues: result.imageIssues } : {}),
         ...(result.images ? { images: { ...result.images } } : {}),
       };
       const details = this.lastCopyDetails;
-      await this.saveSettings().catch(() => undefined);
-      if (sequence !== this.copySequence) return;
+      void this.saveSettings().catch((error: unknown) => {
+        const message = error instanceof Error ? error.message : String(error);
+        new Notice(t(language, "settingsSaveFailed", { message }));
+      });
       const warnings = this.settings.showCompatibilityNotices ? result.warnings : [];
       if (this.settings.showNotices || warnings.length) {
         new Notice(
@@ -339,7 +435,7 @@ export default class TargetCopyPlugin extends Plugin {
     } catch (error) {
       if (controller.signal.aborted) return;
       const message = error instanceof Error ? error.message : String(error);
-      new Notice(t(language, "copyFailed", { message }), 7000);
+      new Notice(t(language, action === "export" ? "exportError" : "copyFailed", { message }), 7000);
     } finally {
       if (progressTimer !== undefined) ownerWindow.clearTimeout(progressTimer);
       progressNotice?.hide();
@@ -350,6 +446,7 @@ export default class TargetCopyPlugin extends Plugin {
 
 class TargetPickerModal extends FuzzySuggestModal<TargetDefinition> {
   private readonly scopeEl: HTMLElement;
+  private preview = false;
   constructor(
     private readonly plugin: TargetCopyPlugin,
     private readonly file?: TFile,
@@ -369,6 +466,27 @@ class TargetPickerModal extends FuzzySuggestModal<TargetDefinition> {
     const input = this.snapshot;
     const language = this.plugin.getUiLanguage();
     this.scopeEl.setText(input ? describeInput(input, language) : t(language, "noNote"));
+    if (!input || input.renderedHtml === "") return;
+    this.scopeEl.appendText(" · " + input.sourcePath);
+    if (input.selectionLength) this.scopeEl.appendText(" · " + t(language, "chars", { count: input.selectionLength }));
+    const actions = this.scopeEl.createDiv({ cls: "target-copy-picker__actions" });
+    const { defaultTarget, lastTarget } = this.plugin.settings;
+    for (const id of new Set([defaultTarget, lastTarget])) {
+      if (!id || !this.getItems().some(target => target.id === id)) continue;
+      const label = t(language, id === defaultTarget ? "defaultBadge" : "lastUsed") + " · " + targetText(language, id).label;
+      actions.createEl("button", { text: label }).addEventListener("click", () => {
+        this.close();
+        this.onChooseItem(getTarget(id));
+      });
+    }
+    const label = actions.createEl("label");
+    const toggle = label.createEl("input", { type: "checkbox" });
+    toggle.addEventListener("change", () => { this.preview = toggle.checked; });
+    label.appendText(t(language, "preview"));
+    actions.createEl("button", { text: t(language, "exportFile") }).addEventListener("click", () => {
+      this.close();
+      void this.plugin.copyTo("markdown", this.file, input, "export");
+    });
     if (input?.renderedHtml && this.plugin.isTargetEnabled("original-source")) {
       this.scopeEl.createDiv({ cls: "target-copy-picker__description", text: t(language, "readingSourceHint") });
     }
@@ -382,7 +500,7 @@ class TargetPickerModal extends FuzzySuggestModal<TargetDefinition> {
 
   getItemText(item: TargetDefinition): string {
     const text = targetText(this.plugin.getUiLanguage(), item.id);
-    return `${text.label} — ${text.description}`;
+    return `${text.label} — ${text.description}` + " " + (aliases[item.id] ?? "");
   }
 
   renderSuggestion(match: FuzzyMatch<TargetDefinition>, element: HTMLElement): void {
@@ -391,6 +509,7 @@ class TargetPickerModal extends FuzzySuggestModal<TargetDefinition> {
     const text = targetText(language, item.id);
     const header = element.createDiv({ cls: "target-copy-picker__header" });
     header.createSpan({ cls: "target-copy-picker__label", text: text.label });
+    header.createSpan({ cls: "target-copy-picker__badge", text: t(language, item.richText ? "application" : "format") });
     if (item.id === this.plugin.settings.lastTarget) {
       header.createSpan({ cls: "target-copy-picker__badge", text: t(language, "lastUsed") });
     }
@@ -405,7 +524,7 @@ class TargetPickerModal extends FuzzySuggestModal<TargetDefinition> {
   }
 
   onChooseItem(item: TargetDefinition): void {
-    void this.plugin.copyTo(item.id, this.file, this.snapshot);
+    void this.plugin.copyTo(item.id, this.file, this.snapshot, this.preview ? "preview" : "copy");
   }
 }
 
@@ -464,7 +583,13 @@ class CopyDetailsModal extends Modal {
     if (!this.details.warnings.length) this.contentEl.createEl("p", { text: t(language, "noCompatibilityIssues") });
     else {
       const list = this.contentEl.createEl("ul");
-      for (const warning of this.details.warnings) list.createEl("li", { text: warning });
+      const issues = new Set(this.details.imageIssues);
+      for (const warning of this.details.warnings) if (!issues.has(warning)) list.createEl("li", { text: warning });
+      if (issues.size) {
+        this.contentEl.createEl("h4", { text: t(language, "imageIssues") });
+        const images = this.contentEl.createEl("ul");
+        for (const text of issues) images.createEl("li", { text });
+      }
     }
   }
   onClose(): void { this.contentEl.empty(); }
